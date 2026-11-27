@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.6';
+  const VERSION = '1.0';
   const STORE_KEY = 'bobologie-direction.v1';
   // Cadenas officiel de la structure. Une fois renseigné, un mot de passe qui ne
   // donne pas ce cadenas est refusé (protège des fautes de frappe).
@@ -337,7 +337,7 @@
       bar.innerHTML = addBarHTML();
     } else if (ui.tab === 'children') {
       view.innerHTML = childrenHTML();
-      bar.innerHTML = addBarHTML();
+      bar.innerHTML = `<button type="button" class="btn primary grow" data-action="child-new">${ICON.plus}Ajouter un enfant</button>`;
     } else {
       view.innerHTML = settingsHTML();
       bar.innerHTML = '';
@@ -388,7 +388,7 @@
   function childrenHTML() {
     if (!db.children.length) {
       return `<header class="masthead"><h1>Enfants</h1></header>
-        <div class="empty">${ICON.kids}<h2>Aucun enfant</h2><p>Les fiches se créent toutes seules quand vous recevez un suivi, ou quand vous notez un bobo ou un conflit ci-dessous.</p></div>`;
+        <div class="empty">${ICON.kids}<h2>Aucun enfant</h2><p>Les fiches se créent toutes seules quand vous recevez un suivi. Vous pouvez aussi en ajouter une ci-dessous.</p></div>`;
     }
     return `<header class="masthead"><h1>Enfants</h1><span class="brand-sub">${plural(db.children.length, 'enfant')}</span></header>
       <div class="search"><input type="search" id="child-q" placeholder="Rechercher un enfant ou un groupe" value="${esc(ui.childQuery)}" aria-label="Rechercher" autocomplete="off"></div>
@@ -414,6 +414,34 @@
         </button>`;
       }).join('')}</div>`).join('');
   }
+  function openChildForm() {
+    const groups = [...new Set(db.children.map((c) => c.group).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr', { numeric: true }));
+    openSheet('Nouvel enfant', `
+      <section class="field" style="gap:14px">
+        <div class="grid2">
+          <label class="field"><span class="label">Prénom</span><input type="text" id="c-first" autocapitalize="words" autocomplete="off"></label>
+          <label class="field"><span class="label">Nom</span><input type="text" id="c-last" autocapitalize="words" autocomplete="off"></label>
+        </div>
+        <label class="field"><span class="label">Groupe</span><input type="text" id="c-group" autocomplete="off" placeholder="ex. 6-8 ans, Les Lutins…"></label>
+        ${groups.length ? `<div class="chips" role="group" aria-label="Groupes existants">${groups.map((g) => `<button type="button" class="chip" data-action="group-pick" data-value="${esc(g)}">${esc(g)}</button>`).join('')}</div>` : ''}
+        <label class="field"><span class="label">Infos utiles (allergies, PAI…)</span><textarea id="c-notes" placeholder="Affichées en alerte sur les suivis de l’enfant"></textarea></label>
+      </section>
+      <button type="button" class="btn primary block" data-action="child-save">Enregistrer</button>`);
+    $('#c-first').focus();
+  }
+  function saveChild() {
+    const clean = (id) => $(id).value.replace(/\s+/g, ' ').trim();
+    const first = clean('#c-first');
+    if (!first) { toast('Le prénom est obligatoire'); $('#c-first').focus(); return; }
+    const last = clean('#c-last');
+    if (db.children.some((c) => c.key === norm(`${first} ${last}`))) { toast(`${first} ${last} a déjà une fiche`.replace('  ', ' ')); return; }
+    upsertChild(first, last, clean('#c-group'), $('#c-notes').value.trim());
+    save();
+    closeSheet();
+    render();
+    toast(`${first} est ajouté·e`);
+  }
+
   function openChildSheet(key) {
     const c = db.children.find((x) => x.key === key);
     if (!c) return;
@@ -842,6 +870,9 @@
       renderPicker();
     },
     'child-open'(el) { openChildSheet(el.dataset.key); },
+    'child-new'() { openChildForm(); },
+    'child-save'() { saveChild(); },
+    'group-pick'(el) { $('#c-group').value = el.dataset.value; },
     async 'child-delete'(el) {
       const c = db.children.find((x) => x.key === el.dataset.key);
       if (!c) return;
