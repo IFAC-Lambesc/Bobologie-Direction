@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.3';
+  const VERSION = '1.4';
   const STORE_KEY = 'bobologie-direction.v1';
   // Cadenas officiel de la structure. Une fois renseigné, un mot de passe qui ne
   // donne pas ce cadenas est refusé (protège des fautes de frappe).
@@ -20,7 +20,19 @@
     txParents: { label: 'Transmission parents', emoji: '💬' },
     txTeacher: { label: 'Transmission enseignant', emoji: '🏫' },
   };
+  const ZONES = ['Tête', 'Visage', 'Nez', 'Bouche / dent', 'Bras', 'Coude', 'Main / doigt', 'Ventre', 'Dos', 'Genou', 'Jambe', 'Pied / cheville'];
+  // Mêmes listes que dans l'appli animateur.
+  const KINDS = {
+    bobo: { one: 'bobo', fallback: 'Bobo', by: 'Soigné par', careWord: 'Soins', careTitle: 'Soins administrés',
+      types: ['Égratignure', 'Coupure', 'Bosse / coup', 'Chute', 'Saignement de nez', 'Piqûre d’insecte', 'Écharde', 'Brûlure', 'Doigt pincé', 'Mal de tête', 'Mal de ventre', 'Morsure'],
+      cares: ['Eau + savon', 'Désinfection', 'Pansement', 'Poche de froid', 'Compresse', 'Retrait d’écharde', 'Repos au calme', 'Verre d’eau', 'Surveillance', 'Réconfort'] },
+    conflit: { one: 'conflit', fallback: 'Conflit', by: 'Géré par', careWord: 'Mesures', careTitle: 'Mesures prises',
+      types: ['Dispute', 'Bagarre', 'Coups', 'Bousculade', 'Insultes', 'Moqueries', 'Mise à l’écart', 'Menaces', 'Vol / dégradation'],
+      cares: ['Discussion', 'Médiation', 'Excuses', 'Retour au calme', 'Séparation des enfants', 'Rappel des règles', 'Réparation', 'Sanction'] },
+  };
   const FOLLOW = [
+    // Tout conflit reçu demande au moins d'être vu par la direction.
+    { key: 'conflict', title: 'Conflits', todo: 'Marquer traité', done: 'Traité' },
     { key: 'txTeacher', title: 'À transmettre aux enseignants', todo: 'Marquer transmis', done: 'Transmis' },
     { key: 'txParents', title: 'À transmettre aux parents', todo: 'Marquer transmis', done: 'Transmis' },
     { key: 'watch', title: 'À surveiller', todo: 'Fin de surveillance', done: 'Surveillance terminée' },
@@ -32,6 +44,7 @@
     right: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5 16 12l-6.5 6.5"/></svg>',
     pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5h12v17l-6-4-6 4z"/></svg>',
     settings: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     paste: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4.5" width="14" height="16.5" rx="3"/><path d="M9 3h6v3H9zM12 10v7M8.5 13.5 12 17l3.5-3.5"/></svg>',
   };
   const TABS = [
@@ -49,6 +62,11 @@
   const str = (v) => (typeof v === 'string' ? v : '');
   const arr = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && x) : []);
   const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  const uid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+  const pad = (n) => String(n).padStart(2, '0');
+  function todayISO() { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+  function nowHM() { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+  const joinNames = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} et ${names[names.length - 1]}` : names[0] || 'Enfant');
   const isTime = (v) => /^\d{2}:\d{2}$/.test(v || '');
   const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
   const fmtTime = (hm) => (isTime(hm) ? hm.replace(':', 'h') : '—');
@@ -147,7 +165,9 @@
     const k = d.key && typeof d.key === 'object' && str(d.key.d) && str(d.key.x) && str(d.key.y) ? { d: d.key.d, x: d.key.x, y: d.key.y } : null;
     const items = (Array.isArray(d.items) ? d.items : []).filter((e) => e && e.id && isDate(e.date)).map((e) => ({
       id: String(e.id), date: e.date, time: isTime(e.time) ? e.time : '00:00',
-      name: str(e.name) || 'Enfant', childKey: str(e.childKey) || norm(e.name), group: str(e.group), animator: str(e.animator), structure: str(e.structure),
+      kind: e.kind === 'conflit' ? 'conflit' : 'bobo', local: !!e.local,
+      name: str(e.name) || 'Enfant', childKey: str(e.childKey) || norm(e.name),
+      childKeys: arr(e.childKeys).length ? arr(e.childKeys) : [str(e.childKey) || norm(e.name)], group: str(e.group), animator: str(e.animator), structure: str(e.structure),
       types: arr(e.types), zones: arr(e.zones), details: str(e.details),
       cares: (Array.isArray(e.cares) ? e.cares : []).filter((c) => Array.isArray(c)).map((c) => [str(c[0]), str(c[1])]),
       flags: arr(e.flags).filter((f) => FLAGS[f]), by: str(e.by),
@@ -158,7 +178,7 @@
       .map((c) => ({ key: c.key, firstName: c.firstName, lastName: str(c.lastName), group: str(c.group), notes: str(c.notes) }));
     // Suivis reçus avant l'onglet Enfants : on recrée les fiches à partir des noms.
     items.forEach((e) => { if (!children.some((c) => c.key === e.childKey)) children.push(Object.assign({ key: e.childKey, group: e.group, notes: '' }, splitName(e.name))); });
-    return { key: k, items, children, installAsked: !!d.installAsked };
+    return { key: k, items, children, me: str(d.me), installAsked: !!d.installAsked };
   }
   function load() {
     try { return normalize(JSON.parse(localStorage.getItem(STORE_KEY) || '{}')); } catch (e) { return normalize({}); }
@@ -173,16 +193,25 @@
   let keyMismatch = false;
   if (EXPECTED_PUB && db.key && pubOf(db.key) !== EXPECTED_PUB) { db.key = null; keyMismatch = true; save(); }
   const ui = { tab: 'follow', all: false, childQuery: '' };
+  let form = null; // bobo ou conflit en cours de saisie
   let pendingHash = '';      // lien reçu avant la saisie du mot de passe
   let installPrompt = null;
 
+  function applies(e, key) { return key === 'conflict' ? e.kind === 'conflit' : e.flags.includes(key); }
+  // Terminé = au moins un suivi, et tous cochés. Un bobo sans suivi saisi ici n'est pas « terminé ».
+  function isFinished(e) { return FOLLOW.some((f) => applies(e, f.key)) && FOLLOW.every((f) => !applies(e, f.key) || e.done[f.key]); }
+  function countText(list) {
+    const b = list.filter((e) => e.kind === 'bobo').length;
+    const c = list.length - b;
+    return [b ? plural(b, 'bobo') : '', c ? plural(c, 'conflit') : ''].filter(Boolean).join(' · ');
+  }
   function followItems(key, all) {
     return db.items
-      .filter((e) => e.flags.includes(key) && (all || !e.done[key]))
+      .filter((e) => applies(e, key) && (all || !e.done[key]))
       .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
   }
   function childName(c) { return [c.firstName, c.lastName].filter(Boolean).join(' '); }
-  function itemsOf(key) { return db.items.filter((e) => e.childKey === key).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time)); }
+  function itemsOf(key) { return db.items.filter((e) => e.childKeys.includes(key)).sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time)); }
   function hue(text) { let h = 0; for (const ch of text) h = (h * 31 + ch.charCodeAt(0)) % 360; return h; }
   function avatar(c) {
     const ini = ((c.firstName || '?')[0] + ((c.lastName || '')[0] || '')).toUpperCase();
@@ -224,11 +253,18 @@
         const flags = arr(e.f).filter((f) => FLAGS[f]);
         // Les liens récents donnent prénom et nom séparés ; les anciens, seulement « Hugo R. ».
         const who = str(e.p) ? { firstName: str(e.p).trim(), lastName: str(e.l).trim() } : splitName(str(e.n));
-        const childKey = upsertChild(who.firstName, who.lastName, str(e.g), str(e.o));
+        // Un conflit arrive avec tous les enfants concernés (m) ; chacun a sa fiche.
+        const many = (Array.isArray(e.m) ? e.m : []).filter((x) => x && str(x.p).trim());
+        const childKeys = many.length
+          ? many.map((x) => upsertChild(str(x.p).trim(), str(x.l).trim(), str(x.g), str(x.o)))
+          : [upsertChild(who.firstName, who.lastName, str(e.g), str(e.o))];
+        const childKey = childKeys[0];
+        const kind = e.k === 'c' ? 'conflit' : 'bobo';
         const data = {
           id: String(e.i), date: p.d, time: isTime(e.t) ? e.t : '00:00',
           // Nom tel qu'il est écrit sur la fiche, même si un autre animateur l'a saisi autrement.
-          name: childName(db.children.find((c) => c.key === childKey)), childKey, group: str(e.g), animator: str(p.a), structure: str(p.s),
+          kind, local: false, childKeys,
+          name: joinNames(childKeys.map((k) => childName(db.children.find((c) => c.key === k)))), childKey, group: str(e.g), animator: str(p.a), structure: str(p.s),
           types: arr(e.y), zones: arr(e.z), details: str(e.x),
           cares: (Array.isArray(e.c) ? e.c : []).filter((c) => Array.isArray(c)).map((c) => [str(c[0]), str(c[1])]),
           flags, by: str(e.b),
@@ -236,7 +272,7 @@
         const old = db.items.find((x) => x.id === data.id);
         if (old) {
           // Même bobo renvoyé : on met à jour sans perdre ce qui est déjà coché.
-          Object.assign(old, data, { done: Object.fromEntries(FOLLOW.map((f) => [f.key, old.done[f.key] && flags.includes(f.key)])) });
+          Object.assign(old, data, { done: Object.fromEntries(FOLLOW.map((f) => [f.key, !!old.done[f.key] && applies(data, f.key)])) });
           updated += 1;
         } else {
           db.items.push(Object.assign(data, { done: Object.fromEntries(FOLLOW.map((f) => [f.key, false])), receivedAt: Date.now() }));
@@ -291,16 +327,25 @@
       bar.innerHTML = `<button type="button" class="btn primary grow" data-action="paste">${ICON.paste}Coller les messages</button>`;
     } else if (ui.tab === 'journal') {
       view.innerHTML = journalHTML();
-      bar.innerHTML = '';
+      bar.innerHTML = addBarHTML();
     } else if (ui.tab === 'children') {
       view.innerHTML = childrenHTML();
-      bar.innerHTML = '';
+      bar.innerHTML = addBarHTML();
     } else {
       view.innerHTML = settingsHTML();
       bar.innerHTML = '';
     }
   }
 
+  function addBarHTML() {
+    return `<button type="button" class="btn primary grow" data-action="entry-new" data-kind="bobo">${ICON.plus}Bobo</button>
+      <button type="button" class="btn conflict grow" data-action="entry-new" data-kind="conflit">${ICON.plus}Conflit</button>`;
+  }
+  const conflictTag = (e) => (e.kind === 'conflit' ? '<span class="tag conflict-tag">Conflit</span>' : '');
+  function notesHTML(e) {
+    return e.childKeys.map((k) => db.children.find((c) => c.key === k)).filter((c) => c && c.notes)
+      .map((c) => `<p class="alert" style="margin-top:0">⚠️ ${e.childKeys.length > 1 ? `${esc(c.firstName)} : ` : ''}${esc(c.notes)}</p>`).join('');
+  }
   function flagsHTML(e, skip) {
     return e.flags.filter((k) => k !== skip).map((k) => {
       const fo = FOLLOW.find((f) => f.key === k);
@@ -311,23 +356,23 @@
   function journalHTML() {
     if (!db.items.length) {
       return `<header class="masthead"><h1>Journal</h1></header>
-        <div class="empty">${ICON.journal}<h2>Journal vide</h2><p>Les bobos reçus des animateurs s’affichent ici, jour par jour.</p></div>`;
+        <div class="empty">${ICON.journal}<h2>Journal vide</h2><p>Les bobos et conflits reçus des animateurs, ou saisis ici, s’affichent jour par jour.</p></div>`;
     }
     const days = [...new Set(db.items.map((e) => e.date))].sort().reverse();
-    return `<header class="masthead"><h1>Journal</h1><span class="brand-sub">${plural(db.items.length, 'bobo')} reçu${db.items.length > 1 ? 's' : ''}</span></header>
-      <p class="hint" style="margin-bottom:4px">Seuls les bobos avec un suivi sont envoyés à la direction.</p>
+    return `<header class="masthead"><h1>Journal</h1><span class="brand-sub">${countText(db.items)}</span></header>
+      <p class="hint" style="margin-bottom:4px">Les animateurs envoient les bobos avec un suivi et tous les conflits.</p>
       ${days.map((d) => {
         const list = db.items.filter((e) => e.date === d).sort((a, b) => a.time.localeCompare(b.time));
         return `<h2 class="group-title">${esc(fmtLong(d))} · ${list.length}</h2>
-          <ol class="timeline">${list.map((e) => `<li class="entry">
+          <ol class="timeline">${list.map((e) => `<li class="entry${e.kind === 'conflit' ? ' is-conflict' : ''}">
             <time class="entry-time" datetime="${e.time}">${fmtTime(e.time)}</time>
-            <button type="button" class="card entry-card" data-action="child-open" data-key="${esc(e.childKey)}">
-              <span class="entry-head"><span class="entry-name">${esc(e.name)}</span>${e.group ? `<span class="tag">${esc(e.group)}</span>` : ''}</span>
-              <span class="entry-what">${esc(e.types.join(' · ') || 'Bobo')}${e.zones.length ? ` <span class="muted">— ${esc(e.zones.join(', ').toLowerCase())}</span>` : ''}</span>
+            <button type="button" class="card entry-card" ${e.local ? `data-action="entry-edit" data-id="${esc(e.id)}"` : `data-action="child-open" data-key="${esc(e.childKey)}"`}>
+              <span class="entry-head">${conflictTag(e)}<span class="entry-name">${esc(e.name)}</span>${e.group ? `<span class="tag">${esc(e.group)}</span>` : ''}</span>
+              <span class="entry-what">${esc(e.types.join(' · ') || KINDS[e.kind].fallback)}${e.zones.length ? ` <span class="muted">— ${esc(e.zones.join(', ').toLowerCase())}</span>` : ''}</span>
               ${e.details ? `<span class="entry-details">${esc(e.details)}</span>` : ''}
               ${e.cares.map((c) => `<span class="care-line"><span class="care-badge">${fmtTime(c[0])}</span><span>${esc(c[1])}</span></span>`).join('')}
               <span class="flags">${flagsHTML(e)}</span>
-              ${e.animator || e.by ? `<span class="entry-by">${e.by ? `Soigné par ${esc(e.by)}` : ''}${e.by && e.animator ? ' · ' : ''}${e.animator ? `envoyé par ${esc(e.animator)}` : ''}</span>` : ''}
+              <span class="entry-by">${[e.by ? `${KINDS[e.kind].by} ${esc(e.by)}` : '', e.local ? 'saisi par la direction' : (e.animator ? `envoyé par ${esc(e.animator)}` : '')].filter(Boolean).join(' · ')}</span>
             </button>
           </li>`).join('')}</ol>`;
       }).join('')}`;
@@ -336,7 +381,7 @@
   function childrenHTML() {
     if (!db.children.length) {
       return `<header class="masthead"><h1>Enfants</h1></header>
-        <div class="empty">${ICON.kids}<h2>Aucun enfant</h2><p>Les fiches se créent toutes seules quand vous recevez un suivi : prénom, nom, groupe et infos utiles.</p></div>`;
+        <div class="empty">${ICON.kids}<h2>Aucun enfant</h2><p>Les fiches se créent toutes seules quand vous recevez un suivi, ou quand vous notez un bobo ou un conflit ci-dessous.</p></div>`;
     }
     return `<header class="masthead"><h1>Enfants</h1><span class="brand-sub">${plural(db.children.length, 'enfant')}</span></header>
       <div class="search"><input type="search" id="child-q" placeholder="Rechercher un enfant ou un groupe" value="${esc(ui.childQuery)}" aria-label="Rechercher" autocomplete="off"></div>
@@ -354,10 +399,10 @@
     return names.map((g) => `${titles ? `<h2 class="group-title">${esc(g || 'Sans groupe')}</h2>` : ''}
       <div class="card rows">${byGroup.get(g).map((c) => {
         const all = itemsOf(c.key);
-        const todo = all.filter((e) => FOLLOW.some((f) => e.flags.includes(f.key) && !e.done[f.key])).length;
+        const todo = all.filter((e) => FOLLOW.some((f) => applies(e, f.key) && !e.done[f.key])).length;
         return `<button type="button" class="row" data-action="child-open" data-key="${esc(c.key)}">
           ${avatar(c)}
-          <span class="row-main"><strong>${esc(childName(c))}</strong><span>${plural(all.length, 'bobo')}${todo ? ` · ${todo} à traiter` : ''}${c.notes ? ' · ⚠️ infos' : ''}</span></span>
+          <span class="row-main"><strong>${esc(childName(c))}</strong><span>${countText(all) || 'Rien de noté'}${todo ? ` · ${todo} à traiter` : ''}${c.notes ? ' · ⚠️ infos' : ''}</span></span>
           ${ICON.right}
         </button>`;
       }).join('')}</div>`).join('');
@@ -369,13 +414,113 @@
     openSheet('Fiche enfant', `
       <div class="card picked">${avatar(c)}<div class="picked-main"><strong>${esc(childName(c))}</strong>${c.group ? `<span>${esc(c.group)}</span>` : ''}</div></div>
       ${c.notes ? `<p class="alert" style="margin-top:0">⚠️ ${esc(c.notes)}</p>` : ''}
-      <section><h3>Historique<small>${plural(hist.length, 'bobo')}</small></h3>
-        ${hist.length ? `<ul class="history">${hist.map((e) => `<li><b>${esc(fmtShort(e.date))} · ${fmtTime(e.time)}</b><br>${esc(e.types.join(', ') || 'Bobo')}${e.zones.length ? ` — ${esc(e.zones.join(', ').toLowerCase())}` : ''}
+      <section class="field">
+        <button type="button" class="btn primary block" data-action="entry-new" data-kind="bobo" data-key="${esc(c.key)}">${ICON.plus}Noter un bobo pour ${esc(c.firstName)}</button>
+        <button type="button" class="btn conflict block" data-action="entry-new" data-kind="conflit" data-key="${esc(c.key)}">${ICON.plus}Noter un conflit</button>
+      </section>
+      <section><h3>Historique<small>${countText(hist)}</small></h3>
+        ${hist.length ? `<ul class="history">${hist.map((e) => `<li><b>${esc(fmtShort(e.date))} · ${fmtTime(e.time)}</b> ${conflictTag(e)}${e.childKeys.length > 1 ? `<br><span class="muted">${esc(e.name)}</span>` : ''}<br>${esc(e.types.join(', ') || KINDS[e.kind].fallback)}${e.zones.length ? ` — ${esc(e.zones.join(', ').toLowerCase())}` : ''}
           ${e.details ? `<br><span class="muted">${esc(e.details)}</span>` : ''}
-          ${e.cares.length ? `<br><span class="muted">Soins : ${esc(e.cares.map((k) => `${fmtTime(k[0])} ${k[1]}`).join(' ; '))}</span>` : ''}
-          <br><span class="flags" style="margin-top:6px">${flagsHTML(e)}</span></li>`).join('')}</ul>` : '<p class="hint">Aucun bobo reçu pour cet enfant.</p>'}
+          ${e.cares.length ? `<br><span class="muted">${KINDS[e.kind].careWord} : ${esc(e.cares.map((k) => `${fmtTime(k[0])} ${k[1]}`).join(' ; '))}</span>` : ''}
+          <br><span class="flags" style="margin-top:6px">${flagsHTML(e)}</span></li>`).join('')}</ul>` : '<p class="hint">Rien de noté pour cet enfant.</p>'}
       </section>
       <button type="button" class="btn danger block" data-action="child-delete" data-key="${esc(c.key)}">Supprimer cette fiche</button>`);
+  }
+
+  /* ---------- Saisie directe par la direction ---------- */
+  function chipsHTML(options, selected, cls) {
+    return options.map((o) => `<button type="button" class="chip${cls ? ' ' + cls : ''}" aria-pressed="${selected.includes(o)}" data-action="chip" data-value="${esc(o)}">${esc(o)}</button>`).join('');
+  }
+  function openEntryForm(kind, presetKey, id) {
+    const old = id ? db.items.find((e) => e.id === id && e.local) : null;
+    if (id && !old) return;
+    const K = KINDS[old ? old.kind : kind];
+    const conflict = K.one === 'conflit';
+    const d = old || { date: todayISO(), time: nowHM(), types: [], zones: [], details: '', cares: [], flags: [], by: db.me, childKeys: presetKey ? [presetKey] : [] };
+    const care = d.cares[0] || [d.time, ''];
+    // Le soin est rangé en texte (« Désinfection, Pansement, précision ») : on recoche ce qu'on reconnaît.
+    const careParts = care[1] ? care[1].split(', ') : [];
+    const careOn = careParts.filter((x) => K.cares.includes(x));
+    form = { id: old ? old.id : null, kind: K.one, keys: d.childKeys.filter((k) => db.children.some((c) => c.key === k)) };
+    openSheet(`${old ? 'Modifier le' : 'Nouveau'} ${K.one}`, `
+      <section><h3>${conflict ? 'Enfants concernés' : 'Enfant'}</h3><div id="child-picker"></div></section>
+      <section class="grid2">
+        <label class="field"><span class="label">Date</span><input type="date" id="e-date" value="${d.date}" max="${todayISO()}"></label>
+        <label class="field"><span class="label">Heure du ${K.one}</span><input type="time" id="e-time" value="${d.time}"></label>
+      </section>
+      <section><h3>${conflict ? 'Quel conflit ?' : 'Quel bobo ?'}</h3>
+        <div class="chips" id="e-types" role="group" aria-label="Type">${chipsHTML([...new Set([...K.types, ...d.types])], d.types)}</div></section>
+      ${conflict ? '' : `<section><h3>Où ?<small>facultatif</small></h3><div class="chips" id="e-zones" role="group" aria-label="Zone du corps">${chipsHTML(ZONES, d.zones)}</div></section>`}
+      <section><label class="field"><span class="label">${conflict ? 'Ce qui s’est passé' : 'Comment c’est arrivé, précisions'}</span>
+        <textarea id="e-details">${esc(d.details)}</textarea></label></section>
+      <section><h3>${K.careTitle}</h3>
+        <div class="care">
+          <div class="care-top"><label class="field"><span class="label">Heure</span><input type="time" id="e-care-time" value="${isTime(care[0]) ? care[0] : d.time}"></label></div>
+          <div class="chips" id="e-cares" role="group" aria-label="${K.careTitle}">${chipsHTML(K.cares, careOn, 'care-chip')}</div>
+          <input type="text" id="e-care-note" value="${esc(careParts.filter((x) => !careOn.includes(x)).join(', '))}" placeholder="Autre, précision (facultatif)" aria-label="Précision" autocomplete="off">
+        </div></section>
+      <section><h3>Suivi</h3>
+        <div class="chips" id="e-flags" role="group" aria-label="Suivi">${Object.keys(FLAGS).map((k) => `<button type="button" class="chip" aria-pressed="${d.flags.includes(k)}" data-action="chip" data-value="${k}">${FLAGS[k].emoji} ${FLAGS[k].label}</button>`).join('')}</div></section>
+      <section><label class="field"><span class="label">${K.by}</span>
+        <input type="text" id="e-by" value="${esc(d.by)}" autocapitalize="words" autocomplete="off" placeholder="Votre prénom"></label></section>
+      <section class="field">
+        <button type="button" class="btn primary block" data-action="entry-save">Enregistrer</button>
+        ${old ? `<button type="button" class="btn danger block" data-action="entry-delete">Supprimer ce ${K.one}</button>` : ''}
+      </section>`);
+    renderPicker();
+  }
+  function renderPicker(focus) {
+    const host = $('#child-picker');
+    if (!host) return;
+    const multi = form.kind === 'conflit';
+    const picked = form.keys.map((k) => db.children.find((c) => c.key === k)).filter(Boolean);
+    host.innerHTML = `<div class="picked-list">${picked.map((c) => `<div class="card picked">${avatar(c)}
+        <div class="picked-main"><strong>${esc(childName(c))}</strong>${c.group ? `<span>${esc(c.group)}</span>` : ''}</div>
+        <button type="button" class="link" data-action="pick-clear" data-key="${esc(c.key)}">${multi ? 'Retirer' : 'Changer'}</button></div>
+        ${c.notes ? `<p class="alert">⚠️ ${esc(c.notes)}</p>` : ''}`).join('')}</div>
+      ${multi || !picked.length ? `<input type="search" id="pick-q" placeholder="${picked.length ? 'Ajouter un autre enfant…' : 'Prénom et nom de l’enfant…'}" autocomplete="off" autocapitalize="words" aria-label="Rechercher ou ajouter un enfant">
+      <div class="chips" id="pick-results"></div>` : ''}`;
+    renderPickResults('');
+    if (focus && $('#pick-q')) $('#pick-q').focus();
+  }
+  function renderPickResults(query) {
+    const host = $('#pick-results');
+    if (!host) return;
+    const q = norm(query);
+    const all = [...db.children].sort((a, b) => childName(a).localeCompare(childName(b), 'fr', { sensitivity: 'base' }));
+    const list = all.filter((c) => !form.keys.includes(c.key) && (!q || norm(childName(c)).includes(q)));
+    const create = q && !all.some((c) => c.key === q) ? `<button type="button" class="chip create" data-action="pick-create">+ Ajouter « ${esc(query.trim())} »</button>` : '';
+    host.innerHTML = list.slice(0, 60).map((c) => `<button type="button" class="chip" data-action="pick" data-key="${esc(c.key)}">${esc(childName(c))}${c.group ? `<small>${esc(c.group)}</small>` : ''}</button>`).join('') + create
+      || (db.children.length ? '' : '<p class="hint">Aucun enfant enregistré : tapez son prénom et son nom pour l’ajouter.</p>');
+  }
+  function saveEntry() {
+    const K = KINDS[form.kind];
+    const pressed = (sel) => ($(sel) ? $$(`${sel} .chip[aria-pressed="true"]`).map((b) => b.dataset.value) : []);
+    if (!form.keys.length) { toast('Choisissez d’abord un enfant'); $('.sheet-body').scrollTo({ top: 0 }); if ($('#pick-q')) $('#pick-q').focus(); return; }
+    const types = pressed('#e-types');
+    const details = $('#e-details').value.trim();
+    if (!types.length && !details) { toast(`Indiquez le ${K.one}`); $('#e-types').scrollIntoView({ block: 'center' }); return; }
+    const time = isTime($('#e-time').value) ? $('#e-time').value : nowHM();
+    const careText = [...pressed('#e-cares'), $('#e-care-note').value.trim()].filter(Boolean).join(', ');
+    const kids = form.keys.map((k) => db.children.find((c) => c.key === k));
+    const flags = pressed('#e-flags');
+    const old = form.id && db.items.find((e) => e.id === form.id);
+    const data = {
+      kind: form.kind, local: true, date: isDate($('#e-date').value) ? $('#e-date').value : todayISO(), time,
+      name: joinNames(kids.map(childName)), childKey: form.keys[0], childKeys: [...form.keys], group: kids[0].group, animator: '', structure: '',
+      types, zones: pressed('#e-zones'), details,
+      cares: careText ? [[isTime($('#e-care-time').value) ? $('#e-care-time').value : time, careText]] : [],
+      flags, by: $('#e-by').value.trim(),
+    };
+    data.done = Object.fromEntries(FOLLOW.map((f) => [f.key, !!(old && old.done[f.key]) && applies(data, f.key)]));
+    if (old) Object.assign(old, data); else db.items.push(Object.assign({ id: uid(), receivedAt: Date.now() }, data));
+    db.me = data.by || db.me;
+    save();
+    form = null;
+    closeSheet();
+    ui.tab = 'journal';
+    render();
+    toast(`${K.fallback} ${old ? 'modifié' : 'enregistré'}`);
   }
 
   function setupHTML() {
@@ -401,11 +546,11 @@
           const isDone = e.done[f.key];
           const others = flagsHTML(e, f.key);
           return `<article class="card follow${isDone ? ' is-done' : ''}">
-            <div class="entry-head"><span class="entry-name">${esc(e.name)}</span>${e.group ? `<span class="tag">${esc(e.group)}</span>` : ''}</div>
-            <p class="follow-when">${esc(fmtShort(e.date))} à ${fmtTime(e.time)}${e.animator ? ` · envoyé par ${esc(e.animator)}` : ''}</p>
-            <p class="entry-what">${esc(e.types.join(' · ') || 'Bobo')}${e.zones.length ? ` <span class="muted">— ${esc(e.zones.join(', ').toLowerCase())}</span>` : ''}</p>
+            <div class="entry-head">${conflictTag(e)}<span class="entry-name">${esc(e.name)}</span>${e.group ? `<span class="tag">${esc(e.group)}</span>` : ''}</div>
+            <p class="follow-when">${esc(fmtShort(e.date))} à ${fmtTime(e.time)}${e.local ? ' · saisi par la direction' : (e.animator ? ` · envoyé par ${esc(e.animator)}` : '')}</p>
+            <p class="entry-what">${esc(e.types.join(' · ') || KINDS[e.kind].fallback)}${e.zones.length ? ` <span class="muted">— ${esc(e.zones.join(', ').toLowerCase())}</span>` : ''}</p>
             ${e.details ? `<p class="entry-details">${esc(e.details)}</p>` : ''}
-            ${(db.children.find((c) => c.key === e.childKey) || {}).notes ? `<p class="alert" style="margin-top:0">⚠️ ${esc(db.children.find((c) => c.key === e.childKey).notes)}</p>` : ''}
+            ${notesHTML(e)}
             ${e.cares.map((c) => `<p class="care-line"><span class="care-badge">${fmtTime(c[0])}</span><span>${esc(c[1])}</span></p>`).join('')}
             ${others ? `<p class="flags">${others}</p>` : ''}
             <div class="follow-actions">
@@ -426,7 +571,7 @@
   }
 
   function settingsHTML() {
-    const doneCount = db.items.filter((e) => FOLLOW.every((f) => !e.flags.includes(f.key) || e.done[f.key])).length;
+    const doneCount = db.items.filter(isFinished).length;
     return `
       <header class="masthead"><h1>Réglages</h1></header>
       <section class="card panel">
@@ -617,16 +762,48 @@
       render();
       reportImport(r);
     },
-    'sheet-close'() { closeSheet(); },
+    'sheet-close'() { closeSheet(); form = null; },
+    'entry-new'(el) { openEntryForm(el.dataset.kind, el.dataset.key || null, null); },
+    'entry-edit'(el) { openEntryForm(null, null, el.dataset.id); },
+    'entry-save'() { saveEntry(); },
+    async 'entry-delete'() {
+      const id = form.id;
+      const ok = await confirmDialog({ title: `Supprimer ce ${form.kind} ?`, text: 'Il disparaîtra du journal et des suivis.', ok: 'Supprimer', danger: true });
+      if (!ok) return;
+      db.items = db.items.filter((e) => e.id !== id);
+      save();
+      form = null;
+      closeSheet();
+      render();
+    },
+    chip(el) { el.setAttribute('aria-pressed', el.getAttribute('aria-pressed') !== 'true'); },
+    pick(el) { if (form.kind === 'conflit') form.keys.push(el.dataset.key); else form.keys = [el.dataset.key]; renderPicker(); },
+    'pick-clear'(el) { form.keys = form.keys.filter((k) => k !== el.dataset.key); renderPicker(form.kind !== 'conflit'); },
+    'pick-create'() {
+      const who = splitName($('#pick-q').value.trim().replace(/\s+/g, ' '));
+      if (!who.firstName) return;
+      const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1);
+      const key = upsertChild(cap(who.firstName), who.lastName.split(' ').map(cap).join(' '), '', '');
+      save();
+      if (form.kind === 'conflit') { if (!form.keys.includes(key)) form.keys.push(key); } else form.keys = [key];
+      renderPicker();
+    },
     'child-open'(el) { openChildSheet(el.dataset.key); },
     async 'child-delete'(el) {
       const c = db.children.find((x) => x.key === el.dataset.key);
       if (!c) return;
       const n = itemsOf(c.key).length;
-      const ok = await confirmDialog({ title: `Supprimer la fiche de ${c.firstName} ?`, text: n ? `Sa fiche et ses ${plural(n, 'bobo')} reçu${n > 1 ? 's' : ''} seront effacés de ce téléphone.` : 'Sa fiche sera effacée de ce téléphone.', ok: 'Supprimer', danger: true });
+      const ok = await confirmDialog({ title: `Supprimer la fiche de ${c.firstName} ?`, text: n ? `Sa fiche et ce qui a été noté pour ${c.firstName} (${countText(itemsOf(c.key))}) seront effacés de ce téléphone.` : 'Sa fiche sera effacée de ce téléphone.', ok: 'Supprimer', danger: true });
       if (!ok) return;
-      db.items = db.items.filter((e) => e.childKey !== c.key);
       db.children = db.children.filter((x) => x.key !== c.key);
+      // Un conflit avec d'autres enfants est conservé, sans l'enfant supprimé.
+      db.items.forEach((e) => {
+        if (!e.childKeys.includes(c.key)) return;
+        e.childKeys = e.childKeys.filter((k) => k !== c.key);
+        e.childKey = e.childKeys[0];
+        e.name = joinNames(e.childKeys.map((k) => childName(db.children.find((x) => x.key === k) || { firstName: 'Enfant' })));
+      });
+      db.items = db.items.filter((e) => e.childKeys.length);
       save();
       closeSheet();
       render();
@@ -662,7 +839,7 @@
     async purge() {
       const ok = await confirmDialog({ title: 'Supprimer les suivis terminés ?', text: 'Les bobos entièrement traités sont retirés des suivis et du journal. Les fiches enfants sont conservées.', ok: 'Supprimer', danger: true });
       if (!ok) return;
-      db.items = db.items.filter((e) => !FOLLOW.every((f) => !e.flags.includes(f.key) || e.done[f.key]));
+      db.items = db.items.filter((e) => !isFinished(e));
       save();
       render();
     },
@@ -690,6 +867,7 @@
   });
   document.addEventListener('input', (ev) => {
     if (ev.target.id === 'child-q') { ui.childQuery = ev.target.value; $('#child-list').innerHTML = childListHTML(); }
+    if (ev.target.id === 'pick-q') renderPickResults(ev.target.value);
   });
   document.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' && ev.target.id === 'pw') { ev.preventDefault(); actions.unlock($('[data-action="unlock"]')); }

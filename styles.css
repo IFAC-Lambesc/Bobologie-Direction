@@ -315,3 +315,13 @@ textarea { resize: vertical; min-height: 84px; line-height: 1.4; display: block;
 .setup h1 { font: 700 28px/1.15 var(--font-round); }
 .setup img { border-radius: 18px; }
 .keybox { font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; background: var(--surface-2); border-radius: 12px; padding: 10px 12px; user-select: all; -webkit-user-select: all; }
+
+/* ---------- Conflits ---------- */
+:root { --conflict: #6D3FB3; --conflict-soft: #EDE4F9; }
+@media (prefers-color-scheme: dark) { :root { --conflict: #C3A4F5; --conflict-soft: #2D2242; } }
+.btn.conflict { background: var(--conflict); color: var(--surface); }
+.entry.is-conflict::before { background: var(--conflict); }
+.conflict-tag { background: var(--conflict-soft); color: var(--conflict); }
+.picked-list { display: grid; gap: 8px; margin-bottom: 10px; }
+.picked-list:empty { display: none; }
+.picked-list .alert { margin-top: 0; }

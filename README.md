@@ -7,6 +7,8 @@ Tableau de suivi pour les directeurs. Il complète l'appli Bobologie des animate
 - **Mot de passe direction** : choisi par le premier directeur, saisi une fois par téléphone. Il ne quitte jamais le téléphone.
 - **Cadenas** : affiché dans les Réglages. Ce code n'est pas secret ; il est donné aux animateurs (Réglages → Lien direction de leur appli). Il leur permet de verrouiller les liens, pas de les rouvrir.
 - **Recevoir les suivis** : dans WhatsApp, copier un ou plusieurs messages de bobologie, puis toucher « Coller les messages » dans l'appli. Sur Android, toucher le lien suffit aussi.
+- **Conflits** : tous les conflits notés par les animateurs arrivent par le lien, avec tous les enfants concernés, et ont leur rubrique dans les suivis.
+- **Saisir directement** : depuis les onglets Journal et Enfants, la direction peut noter elle-même un bobo ou un conflit.
 - **Traiter** : les suivis sont classés (enseignants, parents, à surveiller) et se cochent une fois faits. Un même bobo reçu deux fois n'est pas dupliqué.
 
 Sans le mot de passe, la page ne montre rien : ni la liste des suivis, ni le contenu des liens.
