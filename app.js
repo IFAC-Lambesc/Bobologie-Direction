@@ -4,7 +4,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.4';
+  const VERSION = '1.5';
   const STORE_KEY = 'bobologie-direction.v1';
   // Cadenas officiel de la structure. Une fois renseigné, un mot de passe qui ne
   // donne pas ce cadenas est refusé (protège des fautes de frappe).
@@ -30,6 +30,10 @@
       types: ['Dispute', 'Bagarre', 'Coups', 'Bousculade', 'Insultes', 'Moqueries', 'Mise à l’écart', 'Menaces', 'Vol / dégradation'],
       cares: ['Discussion', 'Médiation', 'Excuses', 'Retour au calme', 'Séparation des enfants', 'Rappel des règles', 'Réparation', 'Sanction'] },
   };
+  const CUSTOM_LISTS = [
+    { id: 'bobo.types', title: 'Bobos' }, { id: 'bobo.cares', title: 'Soins' },
+    { id: 'conflit.types', title: 'Conflits' }, { id: 'conflit.cares', title: 'Mesures prises' },
+  ];
   const FOLLOW = [
     // Tout conflit reçu demande au moins d'être vu par la direction.
     { key: 'conflict', title: 'Conflits', todo: 'Marquer traité', done: 'Traité' },
@@ -178,7 +182,10 @@
       .map((c) => ({ key: c.key, firstName: c.firstName, lastName: str(c.lastName), group: str(c.group), notes: str(c.notes) }));
     // Suivis reçus avant l'onglet Enfants : on recrée les fiches à partir des noms.
     items.forEach((e) => { if (!children.some((c) => c.key === e.childKey)) children.push(Object.assign({ key: e.childKey, group: e.group, notes: '' }, splitName(e.name))); });
-    return { key: k, items, children, me: str(d.me), installAsked: !!d.installAsked };
+    // Choix ajoutés par la direction avec « + Autre », par liste (ex. « conflit.types »).
+    const custom = {};
+    CUSTOM_LISTS.forEach((l) => { custom[l.id] = arr(d.custom && d.custom[l.id]); });
+    return { key: k, items, children, custom, me: str(d.me), installAsked: !!d.installAsked };
   }
   function load() {
     try { return normalize(JSON.parse(localStorage.getItem(STORE_KEY) || '{}')); } catch (e) { return normalize({}); }
@@ -440,7 +447,10 @@
     const care = d.cares[0] || [d.time, ''];
     // Le soin est rangé en texte (« Désinfection, Pansement, précision ») : on recoche ce qu'on reconnaît.
     const careParts = care[1] ? care[1].split(', ') : [];
-    const careOn = careParts.filter((x) => K.cares.includes(x));
+    const typeOpts = [...new Set([...K.types, ...db.custom[`${K.one}.types`], ...d.types])];
+    const careOpts = [...new Set([...K.cares, ...db.custom[`${K.one}.cares`]])];
+    const careOn = careParts.filter((x) => careOpts.includes(x));
+    const addChip = (list) => `<button type="button" class="chip add" data-action="chip-add" data-list="${list}">+ Autre</button>`;
     form = { id: old ? old.id : null, kind: K.one, keys: d.childKeys.filter((k) => db.children.some((c) => c.key === k)) };
     openSheet(`${old ? 'Modifier le' : 'Nouveau'} ${K.one}`, `
       <section><h3>${conflict ? 'Enfants concernés' : 'Enfant'}</h3><div id="child-picker"></div></section>
@@ -449,15 +459,15 @@
         <label class="field"><span class="label">Heure du ${K.one}</span><input type="time" id="e-time" value="${d.time}"></label>
       </section>
       <section><h3>${conflict ? 'Quel conflit ?' : 'Quel bobo ?'}</h3>
-        <div class="chips" id="e-types" role="group" aria-label="Type">${chipsHTML([...new Set([...K.types, ...d.types])], d.types)}</div></section>
+        <div class="chips" id="e-types" role="group" aria-label="Type">${chipsHTML(typeOpts, d.types)}${addChip(`${K.one}.types`)}</div></section>
       ${conflict ? '' : `<section><h3>Où ?<small>facultatif</small></h3><div class="chips" id="e-zones" role="group" aria-label="Zone du corps">${chipsHTML(ZONES, d.zones)}</div></section>`}
       <section><label class="field"><span class="label">${conflict ? 'Ce qui s’est passé' : 'Comment c’est arrivé, précisions'}</span>
         <textarea id="e-details">${esc(d.details)}</textarea></label></section>
       <section><h3>${K.careTitle}</h3>
         <div class="care">
           <div class="care-top"><label class="field"><span class="label">Heure</span><input type="time" id="e-care-time" value="${isTime(care[0]) ? care[0] : d.time}"></label></div>
-          <div class="chips" id="e-cares" role="group" aria-label="${K.careTitle}">${chipsHTML(K.cares, careOn, 'care-chip')}</div>
-          <input type="text" id="e-care-note" value="${esc(careParts.filter((x) => !careOn.includes(x)).join(', '))}" placeholder="Autre, précision (facultatif)" aria-label="Précision" autocomplete="off">
+          <div class="chips" id="e-cares" role="group" aria-label="${K.careTitle}">${chipsHTML(careOpts, careOn, 'care-chip')}${addChip(`${K.one}.cares`)}</div>
+          <input type="text" id="e-care-note" value="${esc(careParts.filter((x) => !careOn.includes(x)).join(', '))}" placeholder="Précision (facultatif)" aria-label="Précision" autocomplete="off">
         </div></section>
       <section><h3>Suivi</h3>
         <div class="chips" id="e-flags" role="group" aria-label="Suivi">${Object.keys(FLAGS).map((k) => `<button type="button" class="chip" aria-pressed="${d.flags.includes(k)}" data-action="chip" data-value="${k}">${FLAGS[k].emoji} ${FLAGS[k].label}</button>`).join('')}</div></section>
@@ -495,7 +505,7 @@
   }
   function saveEntry() {
     const K = KINDS[form.kind];
-    const pressed = (sel) => ($(sel) ? $$(`${sel} .chip[aria-pressed="true"]`).map((b) => b.dataset.value) : []);
+    const pressed = (sel) => ($(sel) ? $$(`${sel} .chip[aria-pressed="true"][data-value]`).map((b) => b.dataset.value) : []);
     if (!form.keys.length) { toast('Choisissez d’abord un enfant'); $('.sheet-body').scrollTo({ top: 0 }); if ($('#pick-q')) $('#pick-q').focus(); return; }
     const types = pressed('#e-types');
     const details = $('#e-details').value.trim();
@@ -586,6 +596,12 @@
         <p class="hint">L’appli n’est pas encore sur l’écran d’accueil de ce téléphone.</p>
         <button type="button" class="btn primary block" data-action="install-ask">Installer l’appli</button>
       </section>`}
+      ${CUSTOM_LISTS.some((l) => db.custom[l.id].length) ? `
+      <section class="card panel">
+        <h2>Vos choix ajoutés</h2>
+        ${CUSTOM_LISTS.filter((l) => db.custom[l.id].length).map((l) => `<div class="field"><span class="label">${l.title}</span>
+          <div class="pills">${db.custom[l.id].map((v) => `<span class="pill">${esc(v)}<button type="button" data-action="custom-remove" data-list="${l.id}" data-value="${esc(v)}" aria-label="Retirer ${esc(v)}">✕</button></span>`).join('')}</div></div>`).join('')}
+      </section>` : ''}
       <section class="card panel">
         <h2>Ménage</h2>
         <button type="button" class="btn ghost block" data-action="purge"${doneCount ? '' : ' disabled'}>Supprimer les suivis terminés (${doneCount})</button>
@@ -777,6 +793,43 @@
       render();
     },
     chip(el) { el.setAttribute('aria-pressed', el.getAttribute('aria-pressed') !== 'true'); },
+    'chip-add'(btn) {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'chip-input';
+      input.placeholder = 'Autre…';
+      input.maxLength = 40;
+      input.autocomplete = 'off';
+      input.enterKeyHint = 'done';
+      input.setAttribute('aria-label', 'Ajouter un autre choix');
+      btn.hidden = true;
+      btn.before(input);
+      input.focus();
+      let finished = false;
+      const finish = (keep) => {
+        if (finished) return;
+        finished = true;
+        // La virgule sépare les soins dans le texte enregistré : on l'évite dans un libellé.
+        const value = input.value.replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
+        input.remove();
+        btn.hidden = false;
+        if (!keep || !value) return;
+        const list = btn.dataset.list;
+        const same = $$('.chip[data-value]', btn.parentElement).find((b) => norm(b.dataset.value) === norm(value));
+        if (same) { same.setAttribute('aria-pressed', 'true'); return; }
+        if (!db.custom[list].some((v) => norm(v) === norm(value))) { db.custom[list].push(value); save(); }
+        btn.insertAdjacentHTML('beforebegin', chipsHTML([value], [value], /cares$/.test(list) ? 'care-chip' : ''));
+      };
+      input.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); finish(true); } else if (ev.key === 'Escape') { ev.stopPropagation(); finish(false); }
+      });
+      input.addEventListener('blur', () => finish(true));
+    },
+    'custom-remove'(el) {
+      db.custom[el.dataset.list] = db.custom[el.dataset.list].filter((v) => v !== el.dataset.value);
+      save();
+      render();
+    },
     pick(el) { if (form.kind === 'conflit') form.keys.push(el.dataset.key); else form.keys = [el.dataset.key]; renderPicker(); },
     'pick-clear'(el) { form.keys = form.keys.filter((k) => k !== el.dataset.key); renderPicker(form.kind !== 'conflit'); },
     'pick-create'() {
