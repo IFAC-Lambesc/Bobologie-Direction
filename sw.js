@@ -1,6 +1,7 @@
 /* Service worker : rend l'appli utilisable sans réseau.
-   Stratégie : on sert le cache tout de suite, et on le rafraîchit en arrière-plan. */
-const CACHE = 'bobologie-direction-v1';
+   Stratégie : le réseau d'abord, pour toujours servir la dernière version ;
+   le cache ne sert que hors ligne ou si le réseau met trop longtemps. */
+const CACHE = 'bobologie-direction-v2';
 const ASSETS = [
   './',
   'index.html',
@@ -12,10 +13,13 @@ const ASSETS = [
   'icons/icon-192.png',
   'icons/icon-512.png',
 ];
+const TIMEOUT_MS = 4000;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE)
+      .then((cache) => cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -30,16 +34,16 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
-  event.respondWith(
-    caches.open(CACHE).then(async (cache) => {
-      const cached = await cache.match(req, { ignoreSearch: true });
-      const fresh = fetch(req)
-        .then((res) => {
-          if (res && res.ok) cache.put(req, res.clone());
-          return res;
-        })
-        .catch(() => cached);
-      return cached || fresh;
-    })
-  );
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const cached = await cache.match(req, { ignoreSearch: true });
+    // « no-cache » : on redemande toujours au serveur si le fichier a changé.
+    const fresh = fetch(req.url, { cache: 'no-cache' }).then((res) => {
+      if (res && res.ok) cache.put(req, res.clone());
+      return res;
+    });
+    if (!cached) return fresh;
+    const slow = new Promise((resolve) => setTimeout(() => resolve(cached), TIMEOUT_MS));
+    return Promise.race([fresh.catch(() => cached), slow]);
+  })());
 });
